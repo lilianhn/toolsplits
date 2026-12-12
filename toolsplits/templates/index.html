@@ -44,6 +44,11 @@
 
       <div class="toolbar">
         <input id="names" type="text" enterkeyhint="search" aria-label="Names to capitalize" placeholder="Names to capitalize, e.g. John Smith (optional)">
+        <label class="toggle" title="Rejoin lines broken mid-sentence, like text copied from a PDF">
+          <input type="checkbox" id="join-lines" checked>
+          <span class="switch" aria-hidden="true"></span>
+          Join lines
+        </label>
         <label class="toggle{% if not smart_available %} unavailable{% endif %}"
                title="{% if smart_available %}Uses a language model to choose between close word splits{% else %}Start the app with TOOLSPLITS_SMART=1 to enable{% endif %}">
           <input type="checkbox" id="smart" {% if smart_available %}checked{% else %}disabled{% endif %}>
@@ -81,7 +86,7 @@
         const response = await fetch("/api/clean", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: input.value, names: $("names").value, smart: $("smart").checked }),
+          body: JSON.stringify({ text: input.value, names: $("names").value, smart: $("smart").checked, join_lines: $("join-lines").checked }),
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Something went wrong.");

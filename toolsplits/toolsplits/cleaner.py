@@ -146,6 +146,68 @@ def normalize_spacing(text):
     return text
 
 
+# Lines shorter than this are never treated as wrapped text.
+MIN_WRAPPED_LINE = 40
+LIST_MARKER = re.compile(r"^\s*(?:[-*\u2022\u25aa\u25cf\u25e6]|\d+[.)]|[A-Za-z][.)])\s")
+SENTENCE_END = re.compile(r"[.!?:][\"'\u201d\u2019)\]]*$")
+
+
+def join_broken_lines(text):
+    """Rejoin lines that were broken mid-sentence (common in PDFs and OCR).
+
+    Keeps a line break when it looks intentional:
+    - blank lines (paragraph breaks)
+    - the next line starts a list item ("- ", "1. ", "a) ")
+    - the line is much shorter than a typical line (a heading or the last
+      line of a paragraph), or it ends a sentence and is somewhat short
+    - the next line is a short heading ending in a colon ("Skills:")
+    Words hyphenated across a line ("entre-" + "preneurship") are rejoined
+    when the joined word is a real word.
+    """
+    lines = text.split("\n")
+    lengths = sorted(len(line.strip()) for line in lines if line.strip())
+    if len(lengths) < 2:
+        return text
+    # "Typical" full line length: the 80th percentile, so short lines like
+    # headings and list items don't drag it down.
+    typical = lengths[int(0.8 * (len(lengths) - 1))]
+    # Text wrapped by a PDF or OCR has long lines. If every line is short
+    # (a note, an address, a poem), the breaks are probably intentional.
+    if typical < MIN_WRAPPED_LINE:
+        return text
+
+    output = [lines[0]]
+    for line in lines[1:]:
+        previous = output[-1].rstrip()
+        current = line.strip()
+        prev_len = len(previous.strip())
+
+        # A word hyphenated across the break is always continued.
+        hyphenated = re.search(r"([A-Za-z]+)-$", previous)
+        next_word = re.match(r"([a-z]+)", current)
+        if hyphenated and next_word and not LIST_MARKER.match(line):
+            joined = hyphenated.group(1) + next_word.group(1)
+            if word_frequency(joined.lower()) >= MIN_ZIPF:
+                output[-1] = previous[:-1] + current   # entre- + preneurship
+            else:
+                output[-1] = previous + current        # well- + known -> well-known
+            continue
+
+        keep_break = (
+            not previous.strip()
+            or not current
+            or LIST_MARKER.match(line)
+            or prev_len < 0.5 * typical                      # heading or paragraph end
+            or (SENTENCE_END.search(previous) and prev_len < 0.8 * typical)
+            or (len(current) < 0.5 * typical and current.endswith(":"))  # "Skills:"
+        )
+        if keep_break:
+            output.append(line)
+        else:
+            output[-1] = previous + " " + current
+    return "\n".join(output)
+
+
 def capitalize_text(text, proper_nouns=None):
     """Capitalize sentence starts and any listed proper nouns."""
     text = re.sub(
@@ -199,7 +261,7 @@ def _rerank(pieces, candidates, choices, reranker, context):
 
 
 def clean_text(text, proper_nouns=None, reranker=None, candidates=RERANK_CANDIDATES,
-               margin=RERANK_MARGIN, context=RERANK_CONTEXT):
+               margin=RERANK_MARGIN, context=RERANK_CONTEXT, join_lines=True):
     """Run the full cleanup: split words, fix spacing, fix capitalization.
 
     proper_nouns: optional dict mapping a lowercase phrase to how it should
@@ -208,6 +270,8 @@ def clean_text(text, proper_nouns=None, reranker=None, candidates=RERANK_CANDIDA
         one number per text (lower = more natural), such as
         toolsplits.rerank.LanguageModelReranker. When given, close calls
         between possible splits are decided by the language model.
+    join_lines: rejoin lines broken mid-sentence, e.g. text copied from a
+        PDF or read from an image (see join_broken_lines).
     """
     protected = []
 
@@ -215,6 +279,9 @@ def clean_text(text, proper_nouns=None, reranker=None, candidates=RERANK_CANDIDA
         protected.append(match.group(0))
         return PLACEHOLDER.format(len(protected) - 1)
 
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if join_lines:
+        text = join_broken_lines(text)
     text = PROTECTED.sub(protect, text)
 
     pieces = re.findall(rf"{WORD}|[^A-Za-z]+", text)

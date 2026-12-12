@@ -76,3 +76,65 @@ def test_format_name():
 
 def test_empty_text():
     assert clean_text("") == ""
+
+
+# ---- Rejoining lines broken mid-sentence (PDF / OCR text) ----
+
+from toolsplits.cleaner import join_broken_lines
+
+WRAPPED = (
+    "A native of Beijing, China, the author came to the United States as a\n"
+    "teenager to pursue an education. After receiving a degree at Brigham Young\n"
+    "University, she built a successful marketing career before moving on.\n"
+    "\n"
+    "A second paragraph starts here and keeps going for quite a while too."
+)
+
+
+def test_joins_lines_broken_mid_sentence():
+    result = join_broken_lines(WRAPPED)
+    assert "as a teenager" in result
+    assert "Brigham Young University" in result
+
+
+def test_keeps_paragraph_breaks():
+    assert "moving on.\n\nA second paragraph" in join_broken_lines(WRAPPED)
+
+
+def test_keeps_headings_and_lists():
+    text = (
+        "Biography\n"
+        "This is a long line of text that wraps onto the next line in a typical\n"
+        "document and keeps going for a while until the sentence ends here.\n"
+        "Skills:\n"
+        "- Python\n"
+        "- SQL"
+    )
+    assert join_broken_lines(text).split("\n") == [
+        "Biography",
+        "This is a long line of text that wraps onto the next line in a typical "
+        "document and keeps going for a while until the sentence ends here.",
+        "Skills:",
+        "- Python",
+        "- SQL",
+    ]
+
+
+def test_rejoins_hyphenated_words():
+    FREQUENCIES["entrepreneurship"] = 3.5
+    text = (
+        "This long line of text ends with a word that is split across the entre-\n"
+        "preneurship line, and this one ends with a compound that is well-\n"
+        "known to be hyphenated in the original document we are reading."
+    )
+    result = join_broken_lines(text)
+    assert "entrepreneurship" in result
+    assert "well-known" in result
+
+
+def test_leaves_short_intentional_lines_alone():
+    assert join_broken_lines("Dear Sam,\nThanks.\nBest, Lilian") == "Dear Sam,\nThanks.\nBest, Lilian"
+
+
+def test_join_lines_can_be_turned_off():
+    assert "\n" in clean_text(WRAPPED, join_lines=False).split("\n\n")[0]

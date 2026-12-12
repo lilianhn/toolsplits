@@ -31,3 +31,11 @@ def test_smart_flag_ignored_when_model_not_loaded(client):
 def test_rejects_huge_input(client):
     response = client.post("/api/clean", json={"text": "a" * 20_001})
     assert response.status_code == 400
+
+
+def test_join_lines_option(client):
+    text = "x" * 45 + "\n" + "y" * 45
+    joined = client.post("/api/clean", json={"text": text}).get_json()["result"]
+    kept = client.post("/api/clean", json={"text": text, "join_lines": False}).get_json()["result"]
+    assert "\n" not in joined
+    assert "\n" in kept

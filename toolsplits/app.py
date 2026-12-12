@@ -42,7 +42,9 @@ def api_clean():
         return jsonify(error=f"Please keep text under {MAX_CHARS:,} characters."), 400
     proper_nouns = parse_proper_nouns(str(data.get("names", "")))
     use_smart = bool(data.get("smart")) and reranker is not None
-    result = clean_text(text, proper_nouns, reranker=reranker if use_smart else None)
+    join_lines = data.get("join_lines", True) is not False
+    result = clean_text(text, proper_nouns, reranker=reranker if use_smart else None,
+                        join_lines=join_lines)
     return jsonify(result=result, smart=use_smart)
 
 

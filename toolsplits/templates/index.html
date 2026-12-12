@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -23,8 +24,8 @@
             <label for="input">Input</label>
             <button type="button" class="text-button" id="example">Try an example</button>
           </div>
-          <textarea id="input" maxlength="{{ max_chars }}" spellcheck="false" placeholder="Paste messy text here"></textarea>
-          <span class="meta" id="count">0 / {{ "{:,}".format(max_chars) }}</span>
+          <textarea id="input" maxlength="{{ max_chars }}" spellcheck="false" enterkeyhint="search" placeholder="Paste messy text here, then press Enter"></textarea>
+          <span class="meta"><span id="count">0 / {{ "{:,}".format(max_chars) }}</span> · Enter to clean, Shift + Enter for a new line</span>
         </div>
 
         <div class="pane">
@@ -38,7 +39,7 @@
       </div>
 
       <div class="toolbar">
-        <input id="names" type="text" aria-label="Names to capitalize" placeholder="Names to capitalize, e.g. John Smith (optional)">
+        <input id="names" type="text" enterkeyhint="search" aria-label="Names to capitalize" placeholder="Names to capitalize, e.g. John Smith (optional)">
         <label class="toggle{% if not smart_available %} unavailable{% endif %}"
                title="{% if smart_available %}Uses a language model to choose between close word splits{% else %}Start the app with TOOLSPLITS_SMART=1 to enable{% endif %}">
           <input type="checkbox" id="smart" {% if smart_available %}checked{% else %}disabled{% endif %}>
@@ -90,9 +91,16 @@
     }
 
     $("clean").addEventListener("click", clean);
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) clean();
-    });
+    // Enter (or the Search key on phone keyboards) cleans the text.
+    // Shift + Enter still adds a new line.
+    const cleanOnEnter = (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        clean();
+      }
+    };
+    input.addEventListener("keydown", cleanOnEnter);
+    $("names").addEventListener("keydown", cleanOnEnter);
 
     $("copy").addEventListener("click", async () => {
       try {

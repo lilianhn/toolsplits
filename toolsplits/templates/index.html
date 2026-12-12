@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -14,18 +13,23 @@
   <main>
     <header>
       <h1>Toolsplits</h1>
-      <p>Fix run-together words, missing spaces, and capitalization in one click.</p>
+      <p>Paste text, a screenshot, or a PDF, and get clean, readable text.</p>
     </header>
 
     <section class="card">
       <div class="panes">
-        <div class="pane">
+        <div class="pane" id="input-pane">
           <div class="pane-head">
             <label for="input">Input</label>
-            <button type="button" class="text-button" id="example">Try an example</button>
+            <div class="pane-actions">
+              <button type="button" class="text-button" id="upload">Upload image or PDF</button>
+              <button type="button" class="text-button" id="example">Try an example</button>
+            </div>
           </div>
-          <textarea id="input" maxlength="{{ max_chars }}" spellcheck="false" enterkeyhint="search" placeholder="Paste messy text here, then press Enter"></textarea>
-          <span class="meta"><span id="count">0 / {{ "{:,}".format(max_chars) }}</span> · Enter to clean, Shift + Enter for a new line</span>
+          <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,application/pdf,.pdf" hidden>
+          <textarea id="input" maxlength="{{ max_chars }}" spellcheck="false" enterkeyhint="search" placeholder="Paste messy text here, or drop in a screenshot, photo, or PDF"></textarea>
+          <span class="meta" id="input-meta"><span id="count">0 / {{ "{:,}".format(max_chars) }}</span> · Enter to clean, Shift + Enter for a new line</span>
+          <div class="drop-overlay" id="drop-overlay" aria-hidden="true">Drop an image or PDF to read its text</div>
         </div>
 
         <div class="pane">
@@ -51,6 +55,7 @@
     </section>
   </main>
 
+  <script src="{{ url_for('static', filename='ocr.js') }}"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const input = $("input"), output = $("output"), status = $("status");
@@ -101,6 +106,85 @@
     };
     input.addEventListener("keydown", cleanOnEnter);
     $("names").addEventListener("keydown", cleanOnEnter);
+
+    // ---- Reading text from images and PDFs (runs entirely in the browser) ----
+    const inputMeta = $("input-meta");
+    const defaultMeta = inputMeta.innerHTML;
+    let reading = false;
+
+    async function readFile(file) {
+      if (reading) return;
+      if (!ToolsplitsOCR.isSupported(file)) {
+        status.textContent = "That file type isn't supported. Try a PNG, JPG, WebP, or PDF.";
+        return;
+      }
+      reading = true;
+      $("upload").disabled = true;
+      inputMeta.textContent = `Reading ${file.name || "image"}…`;
+      try {
+        let text = await ToolsplitsOCR.extractText(file, (message) => { inputMeta.textContent = message; });
+        text = text.trim();
+        if (!text) {
+          inputMeta.innerHTML = defaultMeta;
+          status.textContent = "No text found in that file.";
+          return;
+        }
+        const truncated = text.length > max;
+        if (truncated) text = text.slice(0, max);
+        input.value = text;
+        inputMeta.innerHTML = defaultMeta;
+        updateCount();
+        await clean();
+        if (truncated) status.textContent = `Only the first ${max.toLocaleString()} characters were kept.`;
+      } catch (error) {
+        console.error(error);
+        inputMeta.innerHTML = defaultMeta;
+        updateCount();
+        status.textContent = error.message || "Couldn't read that file.";
+      } finally {
+        reading = false;
+        $("upload").disabled = false;
+        $("file").value = "";
+      }
+    }
+
+    $("upload").addEventListener("click", () => $("file").click());
+    $("file").addEventListener("change", (event) => {
+      if (event.target.files[0]) readFile(event.target.files[0]);
+    });
+
+    // Drag and drop onto the input pane.
+    const pane = $("input-pane");
+    let dragDepth = 0;
+    const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+    pane.addEventListener("dragenter", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth += 1;
+      pane.classList.add("dragging");
+    });
+    pane.addEventListener("dragover", (event) => { if (hasFiles(event)) event.preventDefault(); });
+    pane.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) pane.classList.remove("dragging");
+    });
+    pane.addEventListener("drop", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth = 0;
+      pane.classList.remove("dragging");
+      const file = event.dataTransfer.files[0];
+      if (file) readFile(file);
+    });
+
+    // Paste a screenshot straight from the clipboard (Cmd/Ctrl + V).
+    document.addEventListener("paste", (event) => {
+      const file = Array.from(event.clipboardData?.files || []).find((f) => f.type.startsWith("image/"));
+      if (file) {
+        event.preventDefault();
+        readFile(file);
+      }
+    });
 
     $("copy").addEventListener("click", async () => {
       try {

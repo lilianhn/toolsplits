@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Toolsplits</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Toolsplits</h1>
+      <p>Fix run-together words, missing spaces, and capitalization in one click.</p>
+    </header>
+
+    <section class="card">
+      <div class="panes">
+        <div class="pane">
+          <div class="pane-head">
+            <label for="input">Input</label>
+            <button type="button" class="text-button" id="example">Try an example</button>
+          </div>
+          <textarea id="input" maxlength="{{ max_chars }}" spellcheck="false" placeholder="Paste messy text here"></textarea>
+          <span class="meta" id="count">0 / {{ "{:,}".format(max_chars) }}</span>
+        </div>
+
+        <div class="pane">
+          <div class="pane-head">
+            <label for="output">Output</label>
+            <button type="button" class="text-button" id="copy" disabled>Copy</button>
+          </div>
+          <textarea id="output" readonly placeholder="Cleaned text appears here"></textarea>
+          <span class="meta" id="status" role="status"></span>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="names" type="text" aria-label="Names to capitalize" placeholder="Names to capitalize, e.g. John Smith (optional)">
+        <label class="toggle{% if not smart_available %} unavailable{% endif %}"
+               title="{% if smart_available %}Uses a language model to choose between close word splits{% else %}Start the app with TOOLSPLITS_SMART=1 to enable{% endif %}">
+          <input type="checkbox" id="smart" {% if smart_available %}checked{% else %}disabled{% endif %}>
+          <span class="switch" aria-hidden="true"></span>
+          Smart mode
+        </label>
+        <button type="button" id="clean" class="primary">Clean text</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const input = $("input"), output = $("output"), status = $("status");
+    const max = {{ max_chars }};
+
+    const updateCount = () => {
+      $("count").textContent = `${input.value.length.toLocaleString()} / ${max.toLocaleString()}`;
+    };
+    input.addEventListener("input", updateCount);
+
+    $("example").addEventListener("click", () => {
+      input.value = "hello.this toolsplits wordsthat gotstuck together,fixes spacing after punctuation and capitalizes sentences.see chapter3 for more at www.example.com.";
+      updateCount();
+      input.focus();
+    });
+
+    async function clean() {
+      if (!input.value.trim()) { status.textContent = "Paste some text first."; return; }
+      const button = $("clean");
+      button.disabled = true;
+      status.textContent = "Cleaning…";
+      try {
+        const response = await fetch("/api/clean", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: input.value, names: $("names").value, smart: $("smart").checked }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Something went wrong.");
+        output.value = data.result;
+        $("copy").disabled = false;
+        status.textContent = "";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    $("clean").addEventListener("click", clean);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) clean();
+    });
+
+    $("copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(output.value);
+        $("copy").textContent = "Copied";
+        setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
+      } catch {
+        output.select();
+        status.textContent = "Press Ctrl/Cmd + C to copy.";
+      }
+    });
+  </script>
+</body>
+</html>
